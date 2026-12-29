@@ -153,40 +153,93 @@ const skull = (x, y, z) => { // 머리카락이 타고 흐르는 매끈한 두�
   return d;
 };
 const EA = .42, eC = cos(EA), eS = sin(EA);
-const ME = { nose: 1, lip: 1, smile: 1.5, lidUp: .043, lidLow: .024 };
+// 베이지 상의 인물: 제공된 정면·측면 사진에 맞춘 개별 얼굴 파라미터.
+const ME = { ref:true, nose:1.00, lip:1.05, smile:.13, lidUp:.038, lidLow:.023, brow:.24, mouthWidth:.259, eyeX:.323, eyeZ:.474 };
+// 사진의 턱각과 옆얼굴을 반영: 뺨의 큰 구형 볼륨 대신 연속적인 턱선.
+const skullReference = (x,y,z) => {
+  const ax=abs(x);
+  // 측면: 뒤통수 볼륨만 줄여 실제 사진의 덜 둥근 머리 실루엣을 만든다.
+  const backZ=z-.17*ss(-.24,-.82,z)*ss(-.76,-.27,y)*(1-ss(.46,.94,y));
+  let d=ell(x,y,backZ,0,.205,-.090,.714,.675,.805);
+  d=smin(d,ell(x,y,z,0,-.265,.115,.687,.75,.617),.20);
+  // 귓밑에서 턱으로 이어지는 하악선: 둥근 볼을 과하게 부풀리지 않는다.
+  d=smin(d,cap(ax,y,z,.53,-.39,-.035,.34,-.85,.33,.157,.14),.18);
+  d=smin(d,ell(x,y,z,0,-.851,.458,.438,.190,.264),.18);
+  const jawWidth=mix(.445,.685,ss(-1.10,-.39,y)),jawWeight=ss(-1.30,-1.08,y)*(1-ss(-.42,-.20,y));
+  d=smax(d,ax-mix(1.20,jawWidth,jawWeight),.07);
+  return d;
+};
+const mouthLine = (x,o) => o.ref?-.654+.004*cos(x*20)-.005*exp(-(((x)/.06)**2))+x*x*o.smile:-.655+.008*cos(x*26)+x*x*o.smile;
+const eyeShape = (u,o) => o.ref?-.005*u+.005*sin(u*PI):.012*u;
 function headSDF(x, y, z, o = ME) {
-  const ax = abs(x); let d = skull(x, y, z);
+  const ax = abs(x), ref = !!o.ref; let d = (ref ? skullReference : skull)(x,y,z);
   // 목
-  d = smin(d, cap(x, y, z, 0, -.75, -.16, 0, -2.5, -1.0, .45, .52), .16);
-  d = smin(d, cap(ax, y, z, .5, -.6, -.2, .1, -2.05, -.4, .07, .1), .16);
+  d = smin(d, ref?cap(x,y,z,0,-.79,-.115,0,-2.5,-1.0,.45,.52):cap(x,y,z,0,-.75,-.16,0,-2.5,-1.0,.45,.52), ref?.205:.16);
+  d = smin(d, ref?cap(ax,y,z,.40,-.66,-.20,.1,-2.05,-.4,.055,.085):cap(ax,y,z,.5,-.6,-.2,.1,-2.05,-.4,.07,.1), ref?.18:.16);
   d = smin(d, ell(x, y, z, 0, -1.45, .02, .1, .14, .1), .14);
+  // 실제 사진처럼 귀 아래 하악각에서 턱끝까지 경사진 윤곽을 남기고,
+  // 하악 아래쪽만 부드럽게 안으로 들여 턱과 목의 경계를 구분한다.
+  if(ref){
+    const jawY=-.52-.55*max(z+.12,0),below=jawY-y;
+    const sideJaw=ss(.26,.51,ax)*ss(-.36,-.09,z)*(1-ss(.43,.68,z));
+    d+=.043*sideJaw*ss(.005,.095,below)*(1-ss(.16,.34,below));
+  }
   if (o.jaw) d = smin(d, ell(ax, y, z, .34, -.54, .2, .43, .47, .46), .3); if (o.jaw) d = smin(d, ell(x, y, z, 0, -1.12, .2, .5, .26, .42), .25); // 통통한 볼과 턱
   if (z > 0) {
-    d = smin(d, ell(x, y, z, 0, -1.03, .66, .15, .12, .14), .16);                // 턱끝
-    d = smin(d, ell(ax, y, z, .42, -.27, .42, .2, .19, .22), .28);              // 광대
-    d = smin(d, cap(ax, y, z, .1, .19, .77, .5, .21, .58, .055, .05), .13);     // 눈썹뼈
-    d = smax(d, -ell(ax, y, z, .31, .01, .93, .19, .1, .15), .18);                // 눈 주변
-    d = smin(d, ell(x, y, z, 0, -.24, .74, .17, .26, .16), .16);                // 코 옆면 받침
-    d = smin(d, cap(x, y, z, 0, .08, .77, 0, -.3, .96, .06, .085), .13);        // 콧대
-    d = smin(d, ell(x, y, z, 0, -.325, .965, .096 * o.nose, .086, .1), .09);           // 코끝
-    d = smin(d, ell(ax, y, z, .112 * o.nose, -.365, .865, .066 * o.nose, .064, .1), .055);         // 콧볼
-    d = smax(d, -ell(ax, y, z, .056, -.43, .92, .032, .04, .05), .03);      // 콧구멍
-    d = smin(d, ell(x, y, z, 0, -.67, .61, .4, .26, .18), .26);                  // 입 둔덕
-    d = smin(d, ell(ax, y, z + ax * ax * 1.5, .06, -.612, .785, .15, .038 * o.lip, .065 * o.lip), .08);         // 윗입술
-    d = smin(d, ell(x, y, z + ax * ax * 1.5, 0, -.708, .782, .16, .046 * o.lip, .07 * o.lip), .08);            // 아랫입술
-    d = smax(d, -cap(x, y, z, 0, -.5, .95, 0, -.555, .96, .02), .06);          // 인중
-    const my = -.655 + .008 * cos(ax * 26) + ax * ax * o.smile;                 // 입선 (살짝 올라간 입꼬리)
-    d = smax(d, -(hypot((y - my) * 1.0, max(ax - .195, 0), min(z - .79 + ax * ax * .9, 0)) - .008 + .035 * ss(.11, .22, ax)), .02);
+    d = smin(d, ref ? ell(x,y,z,0,-.915,.610,.275,.100,.155) : ell(x, y, z, 0, -1.03, .66, .15, .12, .14), .16); // 턱끝
+    d = smin(d, ref ? ell(ax,y,z,.44,-.275,.42,.215,.235,.205) : ell(ax, y, z, .42, -.27, .42, .2, .19, .22), .23); // 광대
+    d = smin(d, cap(ax, y, z, .1, .19, ref?.73:.77, .5, ref?.18:.21, .58, ref?.048:.055, .05), .13); // 눈썹뼈
+    if(!ref)d=smax(d,-ell(ax,y,z,.31,.01,.93,.19,.10,.15),.18); // 주인공 눈 주위는 구형 함몰 제거
+    d = smin(d, ell(x, y, z, 0, -.24, ref?.702:.74, ref?.153:.17, .25, ref?.142:.16), .16); // 코 옆면 받침
+    d = smin(d, cap(x, y, z, 0, ref?.13:.08, ref?.754:.77, 0, -.284, ref?.862:.96, ref?.071:.06, ref?.074:.085), .13); // 콧대
+    d = smin(d, ell(x, y, z, 0, ref?-.320:-.325, ref?.884:.965, .094*o.nose, ref?.083:.086, ref?.085:.10), .09); // 코끝
+    d = smin(d, ell(ax, y, z, .112*o.nose, -.375, ref?.805:.865, (ref?.053:.066)*o.nose, ref?.060:.064, ref?.079:.10), ref?.077:.055); // 콧볼
+    d = smax(d, -ell(ax, y, z, ref?.067:.056, ref?-.437:-.43, ref?.832:.92, ref?.025:.032, ref?.018:.032, ref?.031:.05), .03); // 콧구멍
+    d = smin(d, ell(x, y, z, 0, -.67, ref?.602:.61, ref?.41:.4, .25, ref?.17:.18), .26); // 입 둔덕
+    d = smin(d, ell(ax, y, z + ax * ax * (ref?1.35:1.5), .06, -.612, ref?.773:.785, ref?.200:.15, .037*o.lip, .060*o.lip), .08); // 윗입술
+    d = smin(d, ell(x, y, z + ax * ax * (ref?1.35:1.5), 0, -.708, ref?.776:.782, ref?.224:.16, .047*o.lip, .063*o.lip), .08); // 아랫입술
+    if(ref){
+      const foldX=.16+(-y-.41)*.45;
+      const k=exp(-(((ax-foldX)/.026)**2))*ss(-.69,-.58,y)*(1-ss(-.43,-.38,y))*ss(.55,.76,z); d+=.007*k;
+    }else d=smax(d,-cap(x,y,z,0,-.48,.95,0,-.56,.96,.02),.05); // 인중
+    const my=mouthLine(ax,o), mw=o.mouthWidth??.195;
+    d = smax(d, -(hypot(y-my,max(ax-mw,0),min(z-(ref?.757:.79)+ax*ax*.82,0))-(ref?.009:.008)+(ref?.019:.035)*ss(mw*.59,mw+.025,ax)),.014);
     // 눈꺼풀: 안구를 감싼 껍질에서 가늘고 긴 눈매를 도려낸다
-    const [ex, ey, ez] = EYE;
-    d = smin(d, hypot(ax - ex, y - ey, z - ez) - ER - .022, .07);
-    const u = (ax - ex) / .143, cy = ey + .012 * u, a = max(1 - u * u, 0), hh = y > cy ? o.lidUp * a ** .6 : o.lidLow * a ** .8;
-    if (z > ez) d = smax(d, -max(abs(y - cy) - hh, (abs(u) - 1) * .143), .012);
+    const [ex,ey,ez] = ref?[o.eyeX,0,o.eyeZ]:EYE;
+    if(ref){
+      // 넓은 관자놀이·광대 표면에 자연스러운 얇은 눈꺼풀을 연결한다.
+      d=smin(d,ell(ax,y,z,ex,-.006,ez-.090,.265,.235,.282),.095);
+    }else d=smin(d,hypot(ax-ex,y-ey,z-ez)-ER-.022,.07);
+    const eyeW=ref?.149:.143,u=(ax-ex)/eyeW,cy=ey+eyeShape(u,o), a=max(1-u*u,0), asym=ref?(x<0?.97:1.03):1, hh=(y>cy?o.lidUp*a**.6:o.lidLow*a**.8)*asym;
+    if (z > ez) d = smax(d, -max(abs(y - cy) - hh, (abs(u)-1)*eyeW), .012);
     // 외꺼풀 위 얕은 주름
-    d += .007 * exp(-(((y - cy - .073 * sqrt(a) - .005) / .012) ** 2)) * ss(0, .4, a) * ss(.5, .6, z);
+    d += (ref?.0025:.007)*exp(-(((y-cy-(ref?.052:.073)*sqrt(a)-.005)/.012)**2)) * ss(0, .4, a) * ss(.5, .6, z);
   }
-  // 귀
-  const X = ax - .725, Yy = (y + .08) * 1.1, Zz = z + .1, w = X * eC + Zz * eS, v = -X * eS + Zz * eC - Yy * .18, r = hypot(v / .165, Yy / .3);
+  // 사진 속 주인공의 귓바퀴: 위쪽은 둥글고 아래쪽은 좁아지는 타원,
+  // 붙은 귓불, 안쪽 Y자 연골, 이주 및 귓구멍을 각각 조형한다.
+  if(ref){
+    const X=ax-.695,Y=(y+.060)*1.19,Z=z+.105;
+    if(abs(X)<.35&&abs(Z)<.40&&abs(Y)<.36){
+      const w=X*eC+Z*eS, v=-X*eS+Z*eC-Y*.23;
+      const taper=mix(.73,1,ss(-.259,-.04,Y)),u=v-.020*ss(-.04,-.24,Y);
+      const r=hypot(u/(.152*taper),(Y-.012)/.266);
+      let e=ell(u,Y,w,0,.014,.043,.150*taper,.270,.077);
+      e=smin(e,hypot((r-.88)*.143,w-(.102+.007*ss(.02,-.12,u)))-.026,.026);
+      e=smin(e,ell(v,Y,w,.026,-.207,.042,.084,.081,.064),.030);
+      // 귓바퀴 안쪽과 귓구멍은 서로 다른 깊이의 오목한 면
+      e=smax(e,-ell(v,Y,w,-.014,.055,.137,.096,.158,.080),.026);
+      e=smax(e,-ell(v,Y,w,.040,-.057,.115,.052,.072,.066),.022);
+      // 대이륜(안쪽 연골)은 아래에서 위로 갈라지는 낮은 두 줄기
+      e=smin(e,cap(v,Y,w,-.038,-.121,.061,-.057,.062,.091,.014,.017),.014);
+      e=smin(e,cap(v,Y,w,-.057,.058,.091,-.066,.169,.081,.016,.013),.014);
+      e=smin(e,cap(v,Y,w,-.052,.064,.091,.015,.153,.081,.014,.012),.013);
+      e=smin(e,ell(v,Y,w,.091,-.040,.093,.029,.051,.030),.021);
+      e=smin(e,ell(v,Y,w,.027,-.136,.071,.045,.024,.025),.018);
+      d=smin(d,e,.038);
+    }
+  }else{
+  // 친구의 원래 귀
+  const X=ax-.725, Yy=(y+.08)*1.1, Zz=z+.1, w=X*eC+Zz*eS, v=-X*eS+Zz*eC-Yy*.18, r=hypot(v/.165,Yy/.3);
   if (abs(X) < .5 && abs(Zz) < .6) {
     let e = ell(v, Yy, w, 0, 0, .04, .165, .3, .055);
     e = smin(e, hypot((r - .9) * .17, w - .085) - .032, .03);
@@ -194,7 +247,7 @@ function headSDF(x, y, z, o = ME) {
     e = smax(e, -ell(v, Yy, w, -.02, .15, .115, .06, .06, .05), .03);
     e = smin(e, ell(v, Yy, w, .105, -.04, .06, .035, .06, .04), .04);
     d = smin(d, e, .05);
-  }
+  }}
   return d;
 }
 
@@ -208,6 +261,8 @@ const ends = (x, z) => {
   return z > 0 ? y + .36 * exp(-(((x + .1) / .06) ** 2)) : y;
 };
 const hairline = (x, z) => { const a = abs(atan2(x, z + .1)); let y = mix(.66, .5, ss(.3, .8, a)); y = mix(y, -.12, ss(.85, 1.1, a)); y = mix(y, .22, ss(1.2, 1.4, a)); return mix(y, -.72, ss(1.65, 2.2, a)); };
+// 주인공의 귀 옆과 뒷목만 별도 헤어라인. 정면 앞머리와 친구의 머리는 그대로.
+const hairlineRef = (x,z) => { const a=abs(atan2(x,z+.1)); return hairline(x,z)+.135*ss(.79,1.03,a)*(1-ss(1.13,1.39,a))+.24*ss(1.67,2.55,a)+.035*noise(x*13,1,z*12)*ss(1.0,1.55,a); };
 
 const head = new THREE.Group(); head.position.set(0, -1.96, .47); // z: 거북목 정도 (0 = 바른 자세)
  scene.add(head);
@@ -216,23 +271,47 @@ const H = new THREE.Group(); H.position.y = 1.4; head.add(H); // 목을 축으�
 const TX = v => (v + 1.1) / 2.2, TY = v => (v + 1.3) / 2.2, T = 2048;
 const skinTex = o => canvasTex(T, T, c => {
   const px = v => TX(v) * T, py = v => (1 - TY(v)) * T, k = T / 2.2;
-  c.fillStyle = '#e6c2ae'; c.fillRect(0, 0, T, T);
+  c.fillStyle = o.ref?'#ca9c87':'#e6c2ae'; c.fillRect(0, 0, T, T);
   const blob = (x, y, rx, ry, col, a) => { c.save(); c.translate(px(x), py(y)); c.scale(rx * k, ry * k); const g = c.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, col); g.addColorStop(1, col + '00'); c.globalAlpha = a; c.fillStyle = g; c.fillRect(-1, -1, 2, 2); c.restore(); };
-  blob(0, .45, .7, .4, '#e2b89a', .7);
-  for (const s of [-1, 1]) { blob(s * .5, -.32, .34, .3, '#d98a76', .17); blob(s * .31, .03, .24, .13, '#c79a80', .3); blob(s * .13, -.4, .12, .12, '#bd6e5a', .25); }
+  blob(0,.45,.7,.4,'#e2b89a',o.ref?.23:.7);
+  for (const s of [-1, 1]) { blob(s * .5, -.32, .34, .3, '#d98a76', .17); blob(s*.31,.03,.24,.13,'#c79a80',o.ref?.10:.3); blob(s * .13, -.4, .12, .12, '#bd6e5a', .25); }
   blob(0, -.34, .16, .14, '#c97c68', .28); blob(0, -1.0, .35, .2, '#c08a72', .4);
   for (let i = 0; i < 16000; i++) { c.globalAlpha = .03 + rnd() * .04; c.fillStyle = rnd() < .5 ? '#a8604a' : '#f0cdb2'; c.beginPath(); c.arc(rnd() * T, rnd() * T, 1 + rnd() * 5, 0, 7); c.fill(); }
+  if(o.ref){
+    // 볼의 붉은 기와 얕은 피부결은 입체 조명의 영향을 그대로 받는다.
+    for(const s of [-1,1]){
+      blob(s*.47,-.30,.28,.25,'#a65d53',.30);
+      blob(s*.30,-.10,.18,.075,'#9f7964',.025);
+      blob(s*.24,-.48,.10,.13,'#a85d4e',.07);
+      blob(s*.51,-.54,.24,.16,'#a87159',.13);
+    }
+    blob(0,-.33,.14,.12,'#b06a54',.13);blob(0,-.17,.06,.18,'#f4d5ba',.11);
+    for(let i=0;i<10800;i++){
+      const side=rnd()<.5?-1:1, x=side*(.20+rnd()*.44), y=-.11-rnd()*.55;
+      const w=Math.exp(-(((abs(x)-.43)/.22)**2)-((y+.32)/.29)**2);
+      c.globalAlpha=(.16+rnd()*.31)*w;c.fillStyle=rnd()<.76?'#794841':'#eac0a9';
+      c.beginPath();c.ellipse(px(x),py(y),1.05+rnd()*2.0,.75+rnd()*1.40,0,0,PI*2);c.fill();
+    }
+    c.globalAlpha=1;
+  }
   // 옅은 수염 자국
   for (let i = 0; i < 2600; i++) { const top = rnd() < .4, x = (rnd() + rnd() - 1) * (top ? .27 : .36), y = top ? -.53 + (rnd() - .5) * .06 - x * x * .8 : -.96 + (rnd() - .5) * .28; c.globalAlpha = .1 + rnd() * .2; c.fillStyle = '#4a3a36'; c.fillRect(px(x), py(y), 1.8, 2.6); }
   // 입술
-  c.globalAlpha = .62; c.filter = 'blur(9px)'; c.fillStyle = '#b8716a'; c.beginPath();
-  c.moveTo(px(-.2), py(-.6)); c.bezierCurveTo(px(-.14), py(-.58), px(-.09), py(-.56), px(-.05), py(-.56)); c.quadraticCurveTo(px(0), py(-.58), px(.05), py(-.56));
-  c.bezierCurveTo(px(.09), py(-.56), px(.14), py(-.58), px(.2), py(-.6)); c.bezierCurveTo(px(.12), py(-.785), px(-.12), py(-.785), px(-.2), py(-.6)); c.fill();
-  c.globalAlpha = .7; c.lineWidth = 6; c.strokeStyle = '#74403c'; c.beginPath();
-  for (let x = -.205; x <= .205; x += .01) c.lineTo(px(x), py(-.655 + .008 * cos(x * 26) + x * x * o.smile)); c.stroke();
-  c.fillStyle = '#4d2520'; for (const s of [-1, 1]) { c.beginPath(); c.ellipse(px(s * .068), py(-.43), .028 * k, .018 * k, 0, 0, 7); c.fill(); }
+  c.globalAlpha=o.ref?.74:.62;c.filter=o.ref?'blur(10px)':'blur(9px)';c.fillStyle=o.ref?'#8c514b':'#b8716a'; c.beginPath();
+  if(o.ref){
+    c.moveTo(px(-.246),py(-.652));c.bezierCurveTo(px(-.16),py(-.628),px(-.095),py(-.593),px(-.047),py(-.597));
+    c.quadraticCurveTo(px(0),py(-.617),px(.048),py(-.597));c.bezierCurveTo(px(.10),py(-.592),px(.18),py(-.627),px(.246),py(-.652));
+    c.bezierCurveTo(px(.19),py(-.701),px(.12),py(-.748),px(0),py(-.75));c.bezierCurveTo(px(-.12),py(-.748),px(-.19),py(-.701),px(-.246),py(-.652));c.fill();
+    blob(0,-.619,.20,.044,'#985850',.34);blob(0,-.709,.217,.049,'#9d6156',.43);blob(0,-.717,.10,.020,'#d2a08b',.10);
+  }else{
+    c.moveTo(px(-.2),py(-.6));c.bezierCurveTo(px(-.14),py(-.58),px(-.09),py(-.56),px(-.05),py(-.56));c.quadraticCurveTo(px(0),py(-.58),px(.05),py(-.56));
+    c.bezierCurveTo(px(.09),py(-.56),px(.14),py(-.58),px(.2),py(-.6));c.bezierCurveTo(px(.12),py(-.785),px(-.12),py(-.785),px(-.2),py(-.6));c.fill();
+  }
+  c.globalAlpha=o.ref?.53:.7;c.lineWidth=o.ref?4:6;c.strokeStyle='#74403c'; c.beginPath();
+  for(let x=-(o.mouthWidth??.205);x<=(o.mouthWidth??.205);x+=.01)c.lineTo(px(x),py(mouthLine(x,o))); c.stroke();
+  c.fillStyle=o.ref?'#6f4034':'#4d2520'; for(const s of [-1,1]){c.beginPath();c.ellipse(px(s*.068),py(o.ref?-.446:-.43),(o.ref?.012:.028)*k,(o.ref?.006:.018)*k,0,0,7);c.fill();}
   // 눈썹 밑색
-  c.filter = 'blur(9px)'; c.globalAlpha = o.brow ?? .4; c.strokeStyle = '#3a2a25'; c.lineCap = 'round'; c.lineWidth = .05 * k;
+  c.filter = 'blur(9px)'; c.globalAlpha = o.brow ?? .4; c.strokeStyle = '#3a2a25'; c.lineCap = 'round'; c.lineWidth=(o.ref?.029:.05)*k;
   for (const s of [-1, 1]) { c.beginPath(); c.moveTo(px(s * .15), py(.165)); c.quadraticCurveTo(px(s * .36), py(.25), px(s * .52), py(.18)); c.stroke(); }
   c.filter = 'none'; c.globalAlpha = 1;
 });
@@ -241,15 +320,17 @@ const poreMap = canvasTex(1024, 1024, (c, w) => {
   c.fillStyle = '#808080'; c.fillRect(0, 0, w, w);
   for (let i = 0; i < 26000; i++) { c.globalAlpha = .1 + rnd() * .2; c.fillStyle = rnd() < .65 ? '#333' : '#ddd'; c.beginPath(); c.arc(rnd() * w, rnd() * w, .6 + rnd() * 1.5, 0, 7); c.fill(); }
 }, false);
-const skinMat = new THREE.MeshPhysicalMaterial({ map: skinMap, bumpMap: poreMap, bumpScale: .3, roughness: .6, vertexColors: true, sheen: .35, sheenRoughness: .5, sheenColor: new THREE.Color('#ff9a7a') });
+const skinMat = new THREE.MeshPhysicalMaterial({ map: skinMap, bumpMap: poreMap, bumpScale:.48, roughness:.76, vertexColors:true, sheen:.07, sheenRoughness: .5, sheenColor: new THREE.Color('#ff9a7a') });
 
 const headGeo = setUV(mesh(headSDF, [-1.12, -2.45, -1.55], [1.12, 1.2, 1.24], .0125), (x, y, z) => {
   const u = z < 0 ? (x < 0 ? -1 : 1) * max(abs(x), min(.85, -z * 6)) : x; return [TX(u), TY(max(y, -1.29))];
 });
 { const p = headGeo.attributes.position, col = [];
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), onSkull = abs(skull(x, y, z)) < .05;
-    const k = onSkull ? ss(-.05, .06, y - hairline(x, z)) : 0; col.push(mix(1, .03, k), mix(1, .032, k), mix(1, .04, k));
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), onSkull = abs(skullReference(x,y,z)) < .05;
+    const k = onSkull ? ss(-.05,.06,y-hairlineRef(x,z)) : 0;
+    const earTint=ss(.70,.83,abs(x))*exp(-(((y+.075)/.245)**2)-(((z+.08)/.20)**2));
+    col.push(mix(1,.03,k),mix(1-.17*earTint,.032,k),mix(1-.19*earTint,.04,k));
   }
   headGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); }
 // 고개를 숙이면 목 아래쪽은 옷깃 안에 남고 위쪽만 휘어지게 한다 (uBend = 숙인 각도)
@@ -266,17 +347,17 @@ add(headGeo, skinMat, H);
 
 /* 눈 */
 const eyes = [], lids = [];
-function makeEyes(H, eyes, lids) {
+function makeEyes(H, eyes, lids, o=ME) {
 for (const s of [-1, 1]) {
-  const e = new THREE.Group(); e.position.set(s * EYE[0], EYE[1], EYE[2]); H.add(e);
+  const e = new THREE.Group(); e.position.set(s*(o.ref?o.eyeX:EYE[0]),EYE[1],o.ref?o.eyeZ:EYE[2]); H.add(e);
   const ball = new THREE.Group(); e.add(ball); eyes.push(ball);
   const disc = (r, ang, mat) => { const m = add(new THREE.SphereGeometry(r, 48, 16, 0, PI * 2, 0, ang), mat, ball); m.rotation.x = PI / 2; m.castShadow = false; };
   const wet = (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: .25, clearcoat: 1, clearcoatRoughness: .04 });
-  disc(ER, PI, wet('#c4b5ab')); disc(ER + .001, .42, wet('#1c100b')); disc(ER + .002, .37, wet('#3d2417')); disc(ER + .003, .17, wet('#030202'));
-  const lid = add(new THREE.SphereGeometry(ER + .009, 40, 20, 0, PI * 2, 0, PI / 2), std('#c4937a', .6), e); lids.push(lid);
+  disc(ER,PI,wet(o.ref?'#c7b9ac':'#c4b5ab')); disc(ER+.001,o.ref?.445:.42,wet('#1c100b')); disc(ER+.002,o.ref?.407:.37,wet(o.ref?'#30221a':'#3d2417')); disc(ER+.003,o.ref?.22:.17,wet('#030202'));
+  const lid = add(new THREE.SphereGeometry(ER + .009, 40, 20, 0, PI * 2, 0, PI / 2), std(o.ref?'#ccaa93':'#c4937a',.6),e); lids.push(lid);
   // 속눈썹 라인
-  const pts = []; for (let i = 0; i <= 24; i++) { const u = i / 12 - 1, a = max(1 - u * u, 0), X = u * .137, Y = .012 * u + .043 * a ** .6 - .002; pts.push(new THREE.Vector3(s * X, Y, sqrt(max((ER + .014) ** 2 - X * X - Y * Y, 0)))); }
-  add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, .0075, 6), std('#1a1210', .8), e);
+  const pts = []; for (let i = 0; i <= 24; i++) { const u = i / 12 - 1, a = max(1 - u * u, 0), X=u*(o.ref?.144:.137),Y=eyeShape(u,o)+(o.ref?o.lidUp:.043)*a**.6-.002; pts.push(new THREE.Vector3(s * X, Y, sqrt(max((ER + .014) ** 2 - X * X - Y * Y, 0)))); }
+  add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48,o.ref?.0023:.0075,6),std(o.ref?'#34251e':'#1a1210',.8),e);
 }
 }
 makeEyes(H, eyes, lids);
@@ -303,7 +384,7 @@ const hairMat = new THREE.MeshPhysicalMaterial({ color: '#14120f', roughness: .3
 hairMat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
 const WH = [.08, 1.08, -.38];
 // end: 머리끝 높이, puff: 볼륨, blunt: 가위로 자른 듯 가지런한 끝
-function growHair(H, { end = ends, puff = 1, blunt = false } = {}) {
+function growHair(H, {end=ends,puff=1,blunt=false,scalp=skull,ref=false}={}) {
 const hair = [];
 for (let n = 0; n < 2600; n++) {
   // 두피에서 뿌리 고르기 (정수리 쪽에 더 많이)
@@ -311,14 +392,17 @@ for (let n = 0; n < 2600; n++) {
   x = sin(ph) * sin(th) * .8; z = -.1 + sin(ph) * cos(th) * .95; y = .27 + cos(ph) * .87;
   if (n % 3 === 0) { x = WH[0] + (rnd() - .5) * .5; z = WH[2] + (rnd() - .35) * .7; y = 1; }
   if (y < hairline(x, z) + .02 || (y < .35 && z > .45)) continue;
-  const lay = rnd(), HH = (.045 + lay * .135) * puff, cut = blunt ? (rnd() - .5) * .07 : z > .1 ? rnd() ** 2 * .34 - .06 : (rnd() - .3) * .2, wig = rnd() * 9, sw = (.05 + rnd() * .4) * (blunt ? .25 : 1), pts = [], nrm = [];
+  const lay=rnd(),HH=(.045+lay*.135)*puff,cut=ref?(rnd()-.5)*.18:blunt?(rnd()-.5)*.07:z>.1?rnd()**2*.34-.06:(rnd()-.3)*.2, wig = rnd() * 9, sw = (.05 + rnd() * .4) * (blunt ? .25 : 1), pts = [], nrm = [];
   for (let i = 0; i < 46; i++) {
-    const g = grad(skull, x, y, z, .01), lift = HH * ss(-5, 6, i) * mix(.25, 1, ss(-.6, .8, y - max(z, 0) * .7)), d = skull(x, y, z) - lift;
+    const g=grad(scalp,x,y,z,.01),fringeLift=ref?ss(.28,.64,z)*(.104*exp(-(((y-.39)/.31)**2))+.040*ss(.57,.15,y)):0,lift=HH*ss(-5,6,i)*mix(.25,1,ss(-.6,.8,y-max(z,0)*.7))+fringeLift,d=scalp(x,y,z)-lift;
     x -= g[0] * d; y -= g[1] * d; z -= g[2] * d;
-    pts.push([x, y, z]); nrm.push(g);
-    if (y < end(x, z) + cut) break;
+    // 앞머리를 눈썹에 가깝게 내리되 눈동자·눈꺼풀까지 덮이지는 않게 한다.
+    if(ref && z>.36 && abs(x)<.57 && y<.072+.026*exp(-(((abs(x)-.32)/.15)**2)))break;
+    pts.push([x,y,z]); nrm.push(g);
+    const fringeBreak=ref?.100*lay*lay*ss(.40,.72,z)*ss(.50,.20,y):0;
+    if(y<end(x,z)+cut+fringeBreak)break;
     let dx = x - WH[0], dy = y - WH[1], dz = z - WH[2]; const l = hypot(dx, dy, dz) + .05;
-    dx = dx / l + (z > .1 ? sw * ss(.1, .8, z) : 0) + .2 * sin(i * .22 + wig); dy = dy / l - .9; dz = dz / l + (z > -.3 ? .35 : 0);
+    dx=dx/l+(z>.1?(ref?(x<-.13?-.16:.29)+sw*.25:sw)*ss(.1,.8,z):0)+.2*sin(i*.22+wig); dy = dy / l - .9; dz = dz / l + (z > -.3 ? .35 : 0)+(ref?.13*ss(.18,.62,z):0);
     const dot = dx * g[0] + dy * g[1] + dz * g[2]; dx -= dot * g[0]; dy -= dot * g[1]; dz -= dot * g[2];
     const L = .05 / (hypot(dx, dy, dz) || 1); x += dx * L; y += dy * L; z += dz * L;
   }
@@ -326,14 +410,27 @@ for (let n = 0; n < 2600; n++) {
   for (let k = 0; k < 7; k++) { // 한 다발 = 끝에서 모이는 7가닥
     const ox = (rnd() - .5) * .11, oy = (rnd() - .5) * .05, oz = (rnd() - .5) * .11, trim = floor(rnd() * 3), up = (rnd() - .3) * .02;
     const q = pts.slice(0, max(3, pts.length - trim)).map((p, i, A) => { const f = 1 - .72 * (i / A.length) ** 1.5; return [p[0] + ox * f + nrm[i][0] * up, p[1] + oy * f + nrm[i][1] * up, p[2] + oz * f + nrm[i][2] * up]; });
-    hair.push({ pts: q, nrm, w: .0085 + rnd() * .006, c: shade * (.8 + rnd() * .4) });
+    hair.push({ pts: q, nrm, w:(ref?.006:.0085)+rnd()*(ref?.005:.006),c:shade*(.8+rnd()*.4) });
   }
 }
-const natural = ribbons(hair, hairMat, H); natural.name = "naturalHair";
+const natural = ribbons(hair, ref?referenceHairMat:hairMat, H); natural.name='naturalHair';
 }
-growHair(H);
+const referenceHairMat=hairMat.clone();
+referenceHairMat.color.set('#3b322e'); referenceHairMat.roughness=.66; referenceHairMat.sheen=.14; referenceHairMat.envMapIntensity=.48;
+referenceHairMat.onBeforeCompile=hairMat.onBeforeCompile;
+growHair(H,{puff:.55,scalp:skullReference,ref:true,end:(x,z)=>{
+  const a=abs(atan2(x,z+.1)),front=ss(.12,.48,z);
+  let y=mix(.170,.178,ss(.35,.80,a));
+  // 긴 앞머리가 이마를 비스듬히 타고 내려오며 몇 가닥씩 자연스럽게 나뉜다.
+  y+=front*(.225*exp(-(((x+.12)/.115)**2))+.145*noise(x*7+2,1,2)+.045*sin(x*31)
+    -.080*exp(-(((x-.07)/.095)**2))-.053*exp(-(((x+.34)/.085)**2)));
+  y=mix(y,.082,ss(.88,1.13,a)); y=mix(y,.25,ss(1.19,1.46,a));
+  y-=.025*exp(-(((a-1.12)/.105)**2));
+  y=mix(y,-.37,ss(1.64,2.15,a)); y=mix(y,-.46,ss(2.15,2.7,a));
+  return y+.05*noise(x*12,z*9,2)*ss(.95,1.55,a);
+}});
 // 정수리에 삐죽 선 두 가닥: 뿌리에서 퍼졌다가 끝에서 모이는 다발. [x, z, 키, 옆으로 휨, 앞뒤로 휨]
-const sprigs = new THREE.Group(); sprigs.position.set(WH[0], 1.02, WH[2]); H.add(sprigs);
+const sprigs = new THREE.Group(); sprigs.position.set(WH[0], 1.02, WH[2]); H.add(sprigs); sprigs.visible=false;
 for (const [X, Z, tall, sx, sz] of [[.06, .06, .7, .24, .08], [-.07, -.02, .56, -.2, -.04]]) {
   const tuft = [];
   for (let k = 0; k < 12; k++) {
@@ -348,15 +445,15 @@ for (const [X, Z, tall, sx, sz] of [[.06, .06, .7, .24, .08], [-.07, -.02, .56, 
 function makeBrows(H, sdf, thick = 1) {
 const brow = [];
 for (const s of [-1, 1]) for (let i = 0; i < 300 * thick; i++) {
-  const t = rnd() ** .8, v = rnd() - .5, th = mix(.03, .072, ss(0, .2, t)) * mix(1, .45, t * t); let x = mix(.14, .53, t), y = mix(.165, .185, t) + .055 * sin(t * PI * .95) + v * th * thick, z = 1.1;
+  const t = rnd() ** .8, v = rnd() - .5, th = mix(.03, .072, ss(0, .2, t)) * mix(1, .45, t * t); let x=mix(.14,.53,t), y=(sdf===headSDF?mix(.177,.16,t)+.027*sin(t*PI):mix(.165,.185,t)+.055*sin(t*PI*.95))+v*th*thick,z=1.1;
   for (let k = 0; k < 40; k++) z -= sdf(s * x, y, z) * .8;
   const pts = [], nrm = [], L = .014, a = mix(1.0, -.15, min(t * 1.6, 1)) - v * .9;
-  for (let k = 0; k < 5; k++) { const g = grad(headSDF, s * x, y, z), d = sdf(s * x, y, z) - .004 - .006 * sin(k / 4 * PI); x -= s * g[0] * d; y -= g[1] * d; z -= g[2] * d; pts.push([s * x, y, z]); nrm.push(g); x += cos(a) * L; y += sin(a) * L; }
+  for (let k = 0; k < 5; k++) { const g = grad(sdf, s*x,y,z), d = sdf(s*x,y,z) - .004 - .006 * sin(k / 4 * PI); x -= s * g[0] * d; y -= g[1] * d; z -= g[2] * d; pts.push([s * x, y, z]); nrm.push(g); x += cos(a) * L; y += sin(a) * L; }
   brow.push({ pts, nrm, w: .0025 * thick, c: .9 + rnd() * .5 });
 }
 ribbons(brow, hairMat, H);
 }
-makeBrows(H, headSDF);
+makeBrows(H,headSDF,.48);
 
 /* ───────── 몸: 베이지 맨투맨 ───────── */
 const SH = [1.38, -2.8, -.25], EL = [1.78, -5.0, .75], WR = [1.12, -5.02, 3.05];
@@ -513,7 +610,7 @@ const santaHat = () => { const g = new THREE.Group(); add(hatGeo, hatMat, g); ad
 const hat = santaHat(); hat.position.set(0, .66, -.16); hat.rotation.set(-.2, 0, -.06); H.add(hat);
 const plain = { shirt: shirtMat.color.clone(), rib: ribMat.color.clone() }; let outfit = 'plain';
 const wear = o => {
-  outfit = o; const x = o === 'xmas'; uPrint.value = x ? 0 : 1; hat.visible = x; sprigs.visible = !x && o !== 'idol'; setIdolSeat(o === 'idol'); if (miku?.hat) miku.hat.visible = x;
+  outfit = o; const x = o === 'xmas'; uPrint.value = x ? 0 : 1; hat.visible = x; sprigs.visible = false; setIdolSeat(o === 'idol'); if (miku?.hat) miku.hat.visible = x;
   shirtMat.map = x ? nordic : null; shirtMat.color.copy(x ? new THREE.Color('#fff') : plain.shirt); shirtMat.needsUpdate = true;
   ribMat.color.copy(x ? new THREE.Color('#f3ece0') : plain.rib);
 };
@@ -679,7 +776,7 @@ function buildFriend() {
   const p = geo.attributes.position, col = [];
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = abs(skull(x, y, z)) < .06 ? ss(-.05, .06, y - hairline(x, z)) : 0; col.push(mix(1, .03, k), mix(1, .03, k), mix(1, .035, k)); }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); add(geo, skin, H);
-  const eyes = [], lids = []; makeEyes(H, eyes, lids); makeBrows(H, sdf, 1.35);
+  const eyes = [], lids = []; makeEyes(H,eyes,lids,FRIEND); makeBrows(H,sdf,1.35);
   // 짧은 머리: 눈썹 바로 위에서 일자로 자른 앞머리, 귀 앞까지 오는 구레나룻, 짧은 뒷목
   growHair(H, { puff: 1.45, blunt: true, end: (x, z) => {
     const a = abs(atan2(x, z + .1)); let y = mix(.3, .2, ss(.35, .85, a)); y = mix(y, -.2, ss(.95, 1.12, a)); y = mix(y, .2, ss(1.24, 1.4, a));

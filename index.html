@@ -329,7 +329,7 @@ for (let n = 0; n < 2600; n++) {
     hair.push({ pts: q, nrm, w: .0085 + rnd() * .006, c: shade * (.8 + rnd() * .4) });
   }
 }
-ribbons(hair, hairMat, H);
+const natural = ribbons(hair, hairMat, H); natural.name = "naturalHair";
 }
 growHair(H);
 // 정수리에 삐죽 선 두 가닥: 뿌리에서 퍼졌다가 끝에서 모이는 다발. [x, z, 키, 옆으로 휨, 앞뒤로 휨]
@@ -513,7 +513,7 @@ const santaHat = () => { const g = new THREE.Group(); add(hatGeo, hatMat, g); ad
 const hat = santaHat(); hat.position.set(0, .66, -.16); hat.rotation.set(-.2, 0, -.06); H.add(hat);
 const plain = { shirt: shirtMat.color.clone(), rib: ribMat.color.clone() }; let outfit = 'plain';
 const wear = o => {
-  outfit = o; const x = o === 'xmas'; uPrint.value = x ? 0 : 1; hat.visible = x; sprigs.visible = !x; if (miku?.hat) miku.hat.visible = x;
+  outfit = o; const x = o === 'xmas'; uPrint.value = x ? 0 : 1; hat.visible = x; sprigs.visible = !x && o !== 'idol'; setIdolSeat(o === 'idol'); if (miku?.hat) miku.hat.visible = x;
   shirtMat.map = x ? nordic : null; shirtMat.color.copy(x ? new THREE.Color('#fff') : plain.shirt); shirtMat.needsUpdate = true;
   ribMat.color.copy(x ? new THREE.Color('#f3ece0') : plain.rib);
 };
@@ -618,7 +618,7 @@ function buildStand(o = {}) {
   for (const [i, n, s] of [[0, 'R', -1], [1, 'L', 1]]) {
     const g = o.hands ? o.hands[i] : cuffs[i].clone(), d = new THREE.Vector3(s * (W[0] - E[0]), W[1] - E[1], W[2] - E[2]).normalize(), X = new THREE.Vector3(s, 0, 0);
     g.up.copy(X); g.position.set(s * W[0], W[1], W[2]); g.lookAt(g.position.clone().add(d)); hang(g, 'wrist' + n);
-    const sh = add(shoe, std(o.shoes ?? '#e6e3dc', .7), root, [s * A[0], -16, .05]); hang(sh, 'foot' + n);
+    if(!o.hideShoes){const sh = add(shoe, std(o.shoes ?? '#e6e3dc', .7), root, [s * A[0], -16, .05]); hang(sh, 'foot' + n);}
   }
   scene.add(root);
   return { root, B, P, arm: 0, leg: 4, linked: true }; // linked: 골반을 돌리면 상체도 따라 도는 뼈 구조
@@ -707,6 +707,177 @@ function buildFriend() {
   a.root.scale.setScalar(TALL); a.leg *= TALL; a.lids = lids; a.eyes = eyes; a.head = head;
   a.grip = on => { const [f, g] = hands[0].children[0].children; f.visible = !on; g.visible = on; };
   return a;
+}
+
+/* ───────── 걸그룹 무대 의상: 핑크·실버 스팽글 ───────── */
+let idolPalette;
+function idolMats() {
+  if (idolPalette) return idolPalette;
+  const glitter = canvasTex(512,512,(c,w,h) => {
+    c.fillStyle='#af9ba8'; c.fillRect(0,0,w,h);
+    for(let i=0;i<24000;i++){const x=rnd()*w,y=rnd()*h,r=.4+rnd()*1.7;
+      c.fillStyle=['#fff','#f4dcec','#d1c3d0','#80778e','#e6e0e7'][floor(rnd()*5)];
+      c.fillRect(x,y,r,r); if(i%43===0){c.fillStyle='#fff';c.fillRect(x-2,y,5,1);c.fillRect(x,y-2,1,5);}
+    }
+  });
+  glitter.wrapS=glitter.wrapT=THREE.RepeatWrapping; glitter.repeat.set(2,2);
+  const sequin = color => new THREE.MeshPhysicalMaterial({color,map:glitter,bumpMap:glitter,bumpScale:.045,metalness:.42,roughness:.28,clearcoat:.8,clearcoatRoughness:.22,side:THREE.DoubleSide});
+  return idolPalette={pink:sequin('#ffbfdd'),silver:sequin('#f3f3ff'),satin:std('#efa6c8',.38,{metalness:.18,side:THREE.DoubleSide}),boot:new THREE.MeshPhysicalMaterial({color:'#f3bedb',metalness:.55,roughness:.24,clearcoat:.9}),pearl:std('#fff5f3',.24,{metalness:.2}),bare:std('#dfb7a2',.61),shorts:std('#ebc5d8',.85),dark:std('#201915',.45)};
+}
+function idolPearls(g, radius=.5, y=-1.13, z=-.1) {
+  const {pearl}=idolMats(), geo=new THREE.SphereGeometry(.065,10,8);
+  for(let i=0;i<32;i++){const a=i*PI*2/32;add(geo,pearl,g,[sin(a)*radius,y+.045*cos(a),z+cos(a)*radius*.96]);}
+}
+// 걸그룹 가발: 앞쪽은 눈썹보다 위에서 끝나고, 옆·뒤로만 길게 흐른다.
+function idolWig(parent,brown=false) {
+  const g=new THREE.Group(); parent.add(g);
+  const tones=brown?['#513024','#684030','#795040']:['#161217','#221c23','#352a33'];
+  const mats=tones.map(color=>new THREE.MeshPhysicalMaterial({color,roughness:.54,metalness:0,sheen:.36,sheenColor:new THREE.Color(brown?'#956d52':'#554653'),side:THREE.DoubleSide}));
+  const capPoint=(u,v)=>{
+    const a=u*PI*2,front=cos(a),part=brown?exp(-((sin(a)/.24)**2))*max(front,0)*.15:0;
+    // +z가 얼굴: 중심 앞머리는 y>.35, 옆머리는 관자놀이 뒤에서만 길어진다.
+    const limit=mix(1.91,brown?1.29:1.43,ss(.12,.83,front))-part;
+    const t=.012+v*limit,ridge=.011*sin(a*58+v*3)*sin(t);
+    return [sin(a)*sin(t)*(.90+ridge),.26+cos(t)*(1.03+ridge),-.09+cos(a)*sin(t)*(1.01+ridge)];
+  };
+  sweep(192,38,capPoint,mats[0],g);
+  // 캡에 가느다란 결을 더해 매끈한 헬멧처럼 보이지 않게 한다.
+  for(let k=0;k<112;k++){
+    const u=k/112, pts=[];
+    for(let j=0;j<=18;j++){
+      const [x,y,z]=capPoint(u,j/18*.97); pts.push(new THREE.Vector3(x*1.007,.26+(y-.26)*1.007,-.09+(z+.09)*1.007));
+    }
+    add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),18,.009+(k%3)*.002,4,false),mats[k%7===0?2:1],g);
+  }
+  // 눈 앞은 비우고, 양쪽 귀 바깥쪽과 뒤쪽에 긴 머리 다발을 배치한다.
+  for(let i=0;i<36;i++){
+    const a=1.02+i/35*(PI*2-2.04),side=sin(a)>=0?1:-1,front=cos(a)>.12,len=2.65+(i%7)*.075;
+    const wave=brown?.14:.025,pts=[];
+    for(let j=0;j<=16;j++){
+      const u=j/16,r=mix(.82,1.05,ss(0,.42,u));
+      let x=sin(a)*r+side*wave*sin(u*PI*4), z=-.14+cos(a)*r+(front?.33*u:-.20*u);
+      // 머리의 두께까지 고려한 얼굴 보호 여백. 눈과 눈썹의 x범위는 ±.5 이내.
+      if(z>.05)x=side*max(abs(x),.86+(brown?.08:.03)*sin(u*PI*3));
+      pts.push(new THREE.Vector3(x,mix(.60,-len,u),z));
+    }
+    const curve=new THREE.CatmullRomCurve3(pts),steps=40,rad=.105+(i%3)*.022,radial=8;
+    const geo=new THREE.TubeGeometry(curve,steps,rad,radial,false),p=geo.attributes.position;
+    for(let j=0;j<=steps;j++){
+      const u=j/steps,c=curve.getPointAt(u),taper=mix(.72,1,ss(0,.15,u))*(1-.93*ss(.72,1,u));
+      for(let k=0;k<=radial;k++){
+        const n=j*(radial+1)+k;
+        p.setXYZ(n,c.x+(p.getX(n)-c.x)*taper,c.y+(p.getY(n)-c.y)*taper,c.z+(p.getZ(n)-c.z)*taper);
+      }
+    }
+    geo.computeVertexNormals(); add(geo,mats[i%7===0?2:i%3===0?1:0],g);
+  }
+  const {satin,pearl}=idolMats();
+  for(let i=0;i<2;i++){
+    const p=add(new RoundedBoxGeometry(.24,.047,.06,3,.02),i?pearl:satin,g,[brown?.81:-.81,.32-i*.12,.53]);
+    p.rotation.z=brown?-.5:.5;
+  }
+  idolPearls(g,.48,-1.48,-.1);
+  return g;
+}
+function showIdolWig(wig,on) {
+  if(!wig)return;
+  wig.visible=on;
+  const natural=wig.parent.getObjectByName('naturalHair');
+  if(natural)natural.visible=!on;
+}
+const idolTop = (trunk,sh,el,wr,tall) => {
+  const ax=(x)=>abs(x), scale=tall?1.12:1;
+  const arms=(x,y,z)=>smin(cap(ax(x),y,z,...sh,...el,.36*scale,.29*scale),cap(ax(x),y,z,...el,...wr,.29*scale,.20),.08);
+  const skin=(x,y,z)=>smin(trunk(x,y,z)+.11,arms(x,y,z),.14);
+  const crop=(x,y,z)=>smax(smax(trunk(x,y,z)-.035,y+2.98-.28*cos(x*1.8)*ss(0,.65,z),.06),-5.85-y,.07);
+  const jacket=(x,y,z)=>smax(crop(x,y,z)-.055,min(.35-abs(x),z-.12),.035);
+  const sleeves=(x,y,z)=> tall?smin(cap(ax(x),y,z,...sh,...el,.58,.48),cap(ax(x),y,z,...el,...wr,.48,.30),.09):cap(ax(x),y,z,...sh,...sh.map((v,i)=>mix(v,el[i],.38)),.51,.44);
+  return {skin,crop,sleeves,jacket};
+};
+function idolSkirt(tall=false,sit=false) {
+  const m=idolMats(), g=new THREE.Group(), width=tall?1.30:1.03, depth=tall?1.10:.87, y0=-6.65;
+  // 플리츠: 릿지와 골짜기의 반지름이 교차하며 은은하게 반짝인다.
+  const p=sweep(192,22,(u,v)=>{
+    const a=u*PI*2,fold=(1-abs((u*18%1)*2-1))*.15*v;
+    const rx=width+v*.83+fold,rz=depth+v*.55+fold;
+    if(sit) return [sin(a)*rx,y0-v*(1.9-.65*max(cos(a),0)),-.15+cos(a)*rz+v*max(cos(a),0)*2.48];
+    return [sin(a)*rx,y0-v*3.20+.07*cos(18*a)*v,-.15+cos(a)*rz];
+  },m.pink,g);setUV(p.geometry,clothUV);
+  const hem=sweep(160,5,(u,v)=>{const a=u*PI*2;return [sin(a)*(width+.045),y0-.12+v*.31,-.15+cos(a)*(depth+.045)];},m.satin,g);setUV(hem.geometry,clothUV);
+  // 앞 리본
+  const z=depth-.03, bow=new THREE.Group();g.add(bow);bow.position.set(.38,y0-.04,z);
+  for(const s of [-1,1]){const l=add(new THREE.SphereGeometry(.25,16,12),m.satin,bow,[s*.23,0,.05]);l.scale.set(1.15,.60,.26);l.rotation.z=s*.24;const tail=add(new RoundedBoxGeometry(.14,.55,.075,3,.035),m.satin,bow,[s*.13,-.26,0]);tail.rotation.z=s*.24;}
+  add(new THREE.SphereGeometry(.11,16,8),m.pearl,bow,[0,0,.09]);return g;
+}
+function idolBoot(x,y,z) {
+  const m=idolMats(),g=new THREE.Group();g.position.set(x,y,z);
+  const sole=add(new RoundedBoxGeometry(.98,.20,1.64,5,.10),m.pearl,g,[0,-.03,.31]);
+  const body=add(shoe,m.boot,g,[0,.12,.04]);
+  add(new THREE.CylinderGeometry(.43,.41,1.50,32),m.boot,g,[0,.88,-.15]);
+  add(new THREE.TorusGeometry(.43,.055,8,36),m.pearl,g,[0,1.62,-.15]).rotation.x=PI/2;
+  for(let i=0;i<5;i++){const q=add(new RoundedBoxGeometry(.40,.035,.045,2,.016),m.pearl,g,[0,.45+i*.16,.30]);q.rotation.z=i%2?.25:-.25;}
+  return g;
+}
+function idolLeg(x,y,z,tall=false,sit=false) {
+  const ax=abs(x),r=tall?.12:0;
+  if(sit) return smin(cap(ax,y,z,.46,-7.5,-.2,.9,-7.55,3.75,.60,.44),cap(ax,y,z,.9,-7.55,3.75,.9,-11.45,3.6,.43,.29),.16);
+  return smin(cap(ax,y,z,...HP,...K,.55+r,.40+r),cap(ax,y,z,...K,...A,.40+r,.25+r*.5),.14);
+}
+function buildIdol(tall=false) {
+  const m=idolMats(),trunk=tall?(x,y,z)=>smin(core(x,y,z)-.16,ell(x,y,z,0,-6.1,.14,1.50,1.78,1.21),.45):core;
+  const top=idolTop(trunk,S,E,W,tall), lo=[-3.5,-8,-2.2],hi=[3.5,-1.6,2.2];
+  const meshes=[
+    [mesh((x,y,z)=>smax(top.skin(x,y,z),-7.6-y,.04),lo,hi,.06),m.bare,'top'],
+    [mesh(top.crop,lo,hi,.055),m.silver,'torso'],
+    ...(tall?[[mesh(top.jacket,lo,hi,.055),m.pink,'torso']]:[]),
+    [mesh(top.sleeves,lo,hi,.06),tall?m.pink:m.silver,'sleeve'],
+    [mesh((x,y,z)=>smax(idolLeg(x,y,z,tall),y+7.2,.035),[-1.8,-16,-1.4],[1.8,-7,1.4],.06),m.bare,'legs'],
+    [mesh((x,y,z)=>smax(smin(ell(x,y,z,0,-7.6,-.15,tall?1.36:1.12,.9,tall?1.0:.76),idolLeg(x,y,z,tall)-.04,.14),-9.4-y,.04),[-1.8,-9.6,-1.5],[1.8,-6.5,1.5],.06),m.shorts,'legs']
+  ];
+  const extras=[[idolSkirt(tall),'hips']];
+  for(const s of [-1,1]) extras.push([idolBoot(s*A[0],-16,.05),'foot'+(s>0?'L':'R')]);
+  const hands=[-1,1].map(s=>{const g=new THREE.Group(),h=new THREE.Group();h.position.set(0,-.02,.42);h.scale.set(s,1,1);g.add(h);add(handGeo,m.bare,h);if(tall&&s<0){const gun=add(mesh(gunSDF,[-1.15,-.6,-.7],[.55,.4,1.8],.032),m.bare,h);gun.visible=false;}const c=add(new THREE.CylinderGeometry(.31,.29,.24,24),m.silver,g,[0,0,.12]);c.rotation.x=PI/2;return g;});
+  const a=buildStand({meshes,neckwear:[],hands,extra:extras,shoes:'#f3bedb',bulk:tall?.25:0,hideShoes:true});
+  if(tall)a.grip=on=>{const [f,g]=hands[0].children[0].children;f.visible=!on;g.visible=on;};
+  return a;
+}
+let idolSeat=null, idolMainHair=null;
+const ordinarySeat=body.children.filter(x=>x.isMesh);
+function setIdolSeat(on) {
+  if(on&&!idolSeat){
+    const m=idolMats(),g=new THREE.Group(),top=idolTop(core,SH,EL,WR,false);
+    const lo=[-3.1,-8.2,-1.9],hi=[3.1,-1.6,3.6];
+    // 앉은 몸의 기존 척추·목 관절을 공유하는 스킨드 메시.
+    const skinSeat=(f,mat)=>{
+      const geo=setUV(mesh(f,lo,hi,.055),clothUV),p=geo.attributes.position,si=[],sw=[];
+      for(let i=0;i<p.count;i++){const x=abs(p.getX(i)),y=p.getY(i),z=p.getZ(i),a=ss(1.1,1.6,x)*ss(-.5,1.5,z),h=ss(-5,-3.4,y)*(1-a),l=ss(-7,-5.2,y)*(1-h)*(1-a);si.push(0,1,2,0);sw.push(1-h-l,l,h,0);}
+      geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(si,4));geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(sw,4));
+      const o=new THREE.SkinnedMesh(geo,mat);o.castShadow=o.receiveShadow=true;o.frustumCulled=false;g.add(o);o.bind(ordinarySeat.find(x=>x.isSkinnedMesh).skeleton,new THREE.Matrix4());
+    };
+    body.add(g);body.updateMatrixWorld(true);
+    skinSeat((x,y,z)=>smax(top.skin(x,y,z),-7.6-y,.035),m.bare);
+    skinSeat(top.crop,m.silver);skinSeat(top.sleeves,m.silver);
+    add(setUV(mesh((x,y,z)=>smax(idolLeg(x,y,z,false,true),y+7.1,.05),[-1.8,-12.0,-1.4],[1.8,-6.9,4.6],.06),clothUV),m.bare,g);
+    add(setUV(mesh((x,y,z)=>smax(smin(ell(x,y,z,0,-7.55,-.2,1.12,.80,.80),idolLeg(x,y,z,false,true)-.04,.14),z-2.3,.035),[-1.8,-8.8,-1.3],[1.8,-6.6,2.5],.06),clothUV),m.shorts,g);
+    g.add(idolSkirt(false,true));for(const s of [-1,1])g.add(idolBoot(s*.9,-11.9,3.75));
+    idolSeat=g;
+  }
+  if(idolSeat)idolSeat.visible=on;
+  ordinarySeat.forEach(x=>x.visible=!on);collar.visible=!on;
+  cuffs.forEach(g=>{g.children[0].visible=!on;if(!g.userData.idolCuff&&on){const c=add(new THREE.CylinderGeometry(.33,.30,.23,24),idolMats().silver,g,[0,0,.12]);c.rotation.x=PI/2;g.userData.idolCuff=c;} if(g.userData.idolCuff)g.userData.idolCuff.visible=on;});
+  if(on&&!idolMainHair)idolMainHair=idolWig(H,false);
+  showIdolWig(idolMainHair,on);
+}
+let friendPlain=null,friendIdol=null,friendWig=null;
+function dressFriend() {
+  if(!friend)return;
+  friendPlain??=friend;
+  if(outfit==='idol'){
+    if(!friendIdol){friendIdol=buildIdol(true);friendIdol.root.scale.setScalar(TALL);friendIdol.leg*=TALL;friendIdol.head=friendPlain.head;friendIdol.eyes=friendPlain.eyes;friendIdol.lids=friendPlain.lids;friendWig=idolWig(friendPlain.head.children[0],true);}
+    friendPlain.root.visible=false;friend=friendIdol;
+  }else{if(friendIdol)friendIdol.root.visible=false;friend=friendPlain;}
+  showIdolWig(friendWig,outfit==='idol');
+  friend.B.neck.add(friend.head);friend.head.position.set(0,-1.9-friend.P.neck[1],.34-friend.P.neck[2]);
 }
 
 /* 다른 사람이 만든 MMD 모델을 같은 동작에 연결한다 */
@@ -865,11 +1036,11 @@ const friendBlink = t => calm ? 0 : exp(-(((t % 5.1 - 3) / .07) ** 2));
 const gap = () => move === 'break' ? 1.4 : 1, manX = () => mikuOn === friendOn ? 0 : -4.4 * gap(); // 친구가 한 명이면 나란히, 둘이면 가운데
 function arrange() { // 자리 배치: 앉아 있으면 의자 옆, 서 있으면 책상 앞 무대
   const up = !seated(), z = up ? STAGE : 0;
-  if (up) { if (man) man.root.visible = false; const k = outfit === 'fairy' ? 'fairy' : 'plain'; man = men[k] ??= k === 'fairy' ? buildFairy() : buildStand(); }
+  if (up) { if (man) man.root.visible = false; const k = ['fairy','idol'].includes(outfit) ? outfit : 'plain'; man = men[k] ??= k === 'fairy' ? buildFairy() : k === 'idol' ? buildIdol() : buildStand(); }
   body.visible = !up; if (man) { man.root.visible = up; man.at = [manX(), STAGE]; man.face = 0; }
   if (up) headTo(man.B.neck, man.P.neck); else headTo(nape, NAPE);
   if (miku) { miku.root.visible = mikuOn; miku.at = up ? [(friendOn ? 6.6 : 4.4) * gap(), STAGE] : [4.6, -.6]; miku.face = up ? 0 : -.3; miku.flip = true; }
-  if (friend) { friend.root.visible = friendOn; friend.at = up ? [(mikuOn ? -6.6 : 4.4) * gap(), STAGE - (mikuOn && move === 'break' ? 4 : 0)] : [-4.7, -1.4]; friend.face = up ? 0 : .12; friend.flip = !mikuOn; }
+  if (friend) { dressFriend(); friend.root.visible = friendOn; friend.at = up ? [(mikuOn ? -6.6 : 4.4) * gap(), STAGE - (mikuOn && move === 'break' ? 4 : 0)] : [-4.7, -1.4]; friend.face = up ? 0 : .12; friend.flip = !mikuOn; }
   key.position.set(-5, 9, 10 + z); key.target.position.set(0, -3, z);
   document.getElementById('credit').hidden = !mikuOn;
 }
@@ -917,12 +1088,12 @@ const toggleFriend = async () => {
 
 /* 메뉴: 버튼을 늘리려면 해당 묶음에 한 줄만 더하면 된다. [이름, 누르면 할 일, 켜져 있는지] */
 const viewBtn = (name, k) => [name, () => go(k), () => view === k], moveBtn = (name, m) => [name, () => doMove(m), () => move === m];
-const dressBtn = (name, o) => [name, () => { wear(o); if (o === 'fairy') doMove('fly'); else if (move === 'fly') doMove('idle'); else { arrange(); if (o === 'xmas') go('full'); } }, () => outfit === o];
+const dressBtn = (name, o) => [name, async () => { wear(o); if (o === 'idol' && !friendOn) await toggleFriend(); if (o === 'fairy') doMove('fly'); else if (move === 'fly') doMove('idle'); else { arrange(); if (o === 'xmas' || o === 'idol') go('full'); } }, () => outfit === o];
 const MENU = {
   시점: [viewBtn('사진 각도', 'quarter'), viewBtn('정면', 'front'), viewBtn('옆모습', 'side'), ['뒷모습', () => { if (seated()) doMove('idle'); go('back'); }, () => view === 'back'], viewBtn('전체', 'full'),
     ['자동 회전', () => { controls.autoRotate = !controls.autoRotate; fly = null; }, () => controls.autoRotate]],
   동작: [moveBtn('앉기', 'sit'), moveBtn('서기', 'idle'), moveBtn('꾸벅꾸벅 졸기', 'doze'), moveBtn('춤추기', 'dance'), moveBtn('통통 댄스', 'pop'), moveBtn('제로투', 'zerotwo'), moveBtn('500풍선 쏘기', 'balloon'), moveBtn('브레이크댄스', 'break'), moveBtn('손 흔들기', 'wave'), moveBtn('점프', 'jump'), moveBtn('기지개', 'stretch')],
-  복장: [dressBtn('평상복', 'plain'), dressBtn('크리스마스', 'xmas'), dressBtn('요정', 'fairy')],
+  복장: [dressBtn('평상복', 'plain'), dressBtn('크리스마스', 'xmas'), dressBtn('요정', 'fairy'), dressBtn('걸그룹', 'idol')],
   친구: [['미쿠랑 같이있기', toggleMiku, () => mikuOn], ['익명의 친구랑 같이있기', toggleFriend, () => friendOn], ['모델 파일 바꾸기', pickFile, () => false]],
 };
 let tab = '시점';
